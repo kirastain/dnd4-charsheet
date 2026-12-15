@@ -1,0 +1,63 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fourth edition · Design study</title>
+<style>
+:root{color-scheme:dark}
+
+*{box-sizing:border-box}
+body{margin:0;background:#101619;color:#e9efed;font:16px/1.55 system-ui}
+header{background:#183439;color:white;padding:20px 5%;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}
+main{max-width:1370px;margin:auto;padding:3%}
+button,input{font:inherit;padding:8px 12px;border:1px solid #728b91;background:#26383e;color:#f0f5f4;border-radius:6px;margin:3px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#e5b969;color:#172e32}
+h1,h2{font-family:Georgia;margin:8px 0}
+small{letter-spacing:1.6px;font-weight:bold}
+section,aside,article{background:#192328;padding:20px;border:1px solid #35464d;border-radius:10px}
+#grid{display:grid;grid-template-columns:220px minmax(0,1fr);gap:14px;margin-top:14px}
+#grid:has(aside:not([hidden])){grid-template-columns:200px minmax(0,1fr) 325px}
+aside{border-top:5px solid #e5b969}
+summary{cursor:pointer}
+details{border-left:4px solid #58cfa4;padding:12px;background:#202e34;margin:10px 0}
+details:last-child{border-color:#ff897a}
+p{max-width:65ch}
+#close{float:right}
+input{max-width:95%}
+@media(max-width:950px){#grid,#grid:has(aside:not([hidden])){display:block}
+aside{position:fixed;inset:0;overflow:auto}
+article{margin-bottom:10px}
+}
+
+input{cursor:text}
+input::placeholder{color:#bdcdcf}
+:focus-visible{outline:2px solid #8ce2eb;outline-offset:2px}
+hr{border:0;border-top:1px solid #43575d}
+</style>
+<header><small>IV &nbsp; / &nbsp; CHARACTER STUDY</small><nav id="modes"></nav></header>
+<main><small>INTERACTIVE SKETCH · SAMPLE DATA</small><h1 id="hero"></h1><section id="bar"></section><div id="grid"><article id="rail"></article><section id="work"></section><aside hidden id="panel"><button id="close" onclick="dismiss()">Close ×</button><div id="detail"></div></aside></div></main>
+<script>
+const $=id=>document.getElementById(id)
+const tabs=(names,active,fn)=>names.split('|').map(n=>`<button aria-pressed="${n===active}" onclick="${fn}('${n}')">${n}</button>`).join('')
+let origin
+function dismiss(){$('panel').hidden=true;origin?.focus()}
+function show(html){if($('panel').hidden)origin=document.activeElement;$('panel').hidden=false;$('detail').innerHTML=html;$('close').focus()}
+document.onkeydown=e=>{if(e.key==='Escape'&&!$('panel').hidden)dismiss()}
+const powers=[
+['Thunderwave','Fortitude','Close blast 3','Thunder damage and a push on a hit.'],
+['Scorching Burst','Reflex','Area burst 1 within 10','Fire damage on a hit.'],
+['Icy Terrain','Reflex','Area burst 1 within 10','Cold damage and prone on a hit. The area becomes difficult terrain.']]
+function power(i){let [name,def,area,hit]=powers[i];show(`<small>${i===2?'ENCOUNTER':'AT-WILL'}</small><h2>${name}</h2>Standard · Arcane · Implement<p>${area}<br>Each creature in the ${i?'burst':'blast'}</p><button onclick="explain(${i})">+5 vs ${def}</button><p>${hit}</p>${i===0?'<button onclick="pushTerm()">Push ↗</button>':''}<p>PHB · page verification pending</p>`)}
+function pushTerm(){show('<button onclick="power(0)">← Thunderwave</button><h2>Push</h2>Forced movement. Each square must take the target farther from the source.')}
+function explain(i){show(`<button onclick="power(${i})">← Power</button><h2>Attack +5</h2>Intelligence +4<br>Half level +1<br>Target modifiers pending`)}
+function sheet(tab){
+dismiss()
+$('bar').innerHTML='HP 21 / 30　 Temp 0　 Surges 5 / 7　 AP 1　 AC 16　 Fort 13　 Ref 16　 Will 15'
+$('rail').innerHTML='<small>ABILITIES</small><p>STR 10　 CON 14<br>DEX 12　 INT 18<br>WIS 14　 CHA 10</p><hr><small>SKILLS</small><p>Arcana +10<br>History +10<br>Insight +3</p>Speed 6 · Init +2'
+$('work').innerHTML=tabs('Actions|Powers|Inventory|Features|Journal',tab,'sheet')+'<h2>'+tab+'</h2>'+({Actions:'Standard · Basic attack, use a power<br>Move · Walk, shift<br>Minor · Draw an item',Inventory:'Equipped · Staff, cloth armor<br>Carried · Spellbook',Features:'Wizard · Spellbook, Cantrips, Arcane Implement Mastery',Journal:'Session 04 · Return to the old observatory.'}[tab]||`<input aria-label="Find a power" placeholder="Find a power" oninput="filterList(this.value)"><div id="list"></div>`)
+if(tab==='Powers')filterList('')
+}
+function filterList(q){$('list').innerHTML=powers.map(([name,def,area,hit],i)=>name.toLowerCase().includes(q.toLowerCase())?`<details><summary><button onclick="power(${i})">${name}</button> +5 vs ${def} · ${i===2?'Encounter':'At-will'}</summary>${area} · ${hit}</details>`:'').join('')||'No matching powers'}
+const steps={'Setup':'Level 3 · Player’s Handbook','Class':'Wizard · Controller','Race':'Human · +2 Intelligence','Abilities':'Intelligence 16 + 2 → 18','Training':'Arcana · Granted by class','Powers':'Inspect an option before choosing.<p><button onclick="power(0)">Thunderwave</button><button onclick="power(1)">Scorching Burst</button></p>','Gear':'Staff · Cloth armor','Review':'Check training and power choices before applying.'}
+function builder(step){dismiss();$('bar').innerHTML=tabs(Object.keys(steps).join('|'),step,'builder');$('rail').innerHTML='<small>DRAFT</small><h2>Mira</h2>Human wizard<br>Level 3<br>Controller';$('work').innerHTML='<h2>'+step+'</h2>'+steps[step]}
+function battle(choice){dismiss();$('bar').innerHTML='Round 2　 •　 Raider acting　 →　 Bran　 →　 Tor';$('rail').innerHTML='<small>PARTY</small><h2>Bran</h2>Fighter · Shield equipped<h2>Tor</h2>Ally · AC 20';$('work').innerHTML='<small>ATTACK ON TOR</small><h2>22 vs AC '+(choice==='Use'?24:20)+'</h2>'+(choice?choice==='Use'?'Miss · Interrupt spent. Tor returns to AC 20 for the next attack.':'Hit · Damage pending. Interrupt retained.':'Provisional hit · Waiting for Bran before applying damage.')+'<p>'+(choice?'<button onclick="battle()">Replay</button>':'<button onclick="interrupt()">Review interrupt →</button>')+'</p>'}
+function interrupt(){show('<small>VF07</small><h2>Protect Tor</h2>Shield equipped ✓<p>Grant +4 AC against this attack. The attack would miss.</p>'+tabs('Use|Pass','','battle'))}
+function mode(m){dismiss();$('modes').innerHTML=tabs('Sheet|Builder|Battle',m,'mode');$('hero').textContent=m==='Battle'?'Bran · Fighter / Interrupt example':'Mira · Wizard 3';if(m==='Battle')battle();else if(m==='Sheet')sheet('Powers');else builder('Powers')}
+mode('Sheet')
+</script></html>
