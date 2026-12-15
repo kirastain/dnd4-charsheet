@@ -1,0 +1,353 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fourth edition · Design study</title>
+<style>
+:root{color-scheme:dark}
+
+*{box-sizing:border-box}
+body{margin:0;background:#101619;color:#e9efed;font:16px/1.55 system-ui}
+header{background:#183439;color:white;padding:20px 5%;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}
+main{max-width:1370px;margin:auto;padding:3%}
+button,input{font:inherit;padding:8px 12px;border:1px solid #728b91;background:#26383e;color:#f0f5f4;border-radius:6px;margin:3px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#e5b969;color:#172e32}
+h1,h2{font-family:Georgia;margin:8px 0}
+small{letter-spacing:1.6px;font-weight:bold}
+section,aside,article{background:#192328;padding:20px;border:1px solid #35464d;border-radius:10px}
+#grid{display:grid;grid-template-columns:220px minmax(0,1fr);gap:14px;margin-top:14px}
+#grid:has(aside:not([hidden])){grid-template-columns:200px minmax(0,1fr) 325px}
+aside{border-top:5px solid #e5b969}
+summary{cursor:pointer}
+details{border-left:4px solid #58cfa4;padding:12px;background:#202e34;margin:10px 0}
+details.encounter{border-color:#ff897a}
+p{max-width:65ch}
+#close{float:right}
+input{max-width:95%}
+@media(max-width:950px){#grid,#grid:has(aside:not([hidden])){display:block}
+aside{position:fixed;inset:0;overflow:auto}
+article{margin-bottom:10px}
+}
+
+input{cursor:text}
+input::placeholder{color:#bdcdcf}
+:focus-visible{outline:2px solid #8ce2eb;outline-offset:2px}
+hr{border:0;border-top:1px solid #43575d}
+
+select,textarea{font:inherit;background:#26383e;border:1px solid #728b91;border-radius:6px;padding:8px;max-width:100%;margin:4px}
+textarea{width:100%}small,.hint{color:#a7c7ca}small{font-size:.77rem}
+button:disabled{opacity:.55;cursor:not-allowed;background:#26383e;color:white}
+.row{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding:7px 0;border-bottom:1px solid #35464d}
+.flex{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.metric{padding:0 15px;border-right:1px solid #43575d}strong{color:#efc780}
+aside{position:sticky;top:12px;max-height:95vh;overflow:auto;align-self:start}
+article,section,aside{min-width:0;overflow-wrap:anywhere}
+input[type=number]{width:90px}input[type=checkbox]{accent-color:#e5b969;width:18px;height:18px;vertical-align:middle}
+label{display:inline-block;max-width:100%}
+details.daily{border-color:#b7a3ef}
+@media(max-width:950px){aside{position:fixed;top:0;max-height:100vh;height:100%}}
+.power-action{float:right}details:has(.power-action button[onclick^="undoPower"]){opacity:.65}summary{display:flow-root} </style>
+<header><small>IV &nbsp; / &nbsp; CHARACTER MANAGER</small><nav id="modes"></nav></header>
+<main><small>PHB1 · SAMPLE CHARACTER &nbsp; <span id="status" role="status"></span></small><h1 id="hero"></h1><section id="bar"></section><div id="grid"><article id="rail"></article><section id="work"></section><aside hidden id="panel"><button id="close" onclick="dismiss()">Close ×</button><div id="detail"></div></aside></div></main>
+<script>
+const $=id=>document.getElementById(id)
+const tabs=(names,active,fn)=>names.split('|').map(n=>`<button aria-pressed="${n===active}" onclick="${fn}('${n}')">${n}</button>`).join('')
+let origin
+function dismiss(){$('panel').hidden=true;origin?.focus({preventScroll:true})}
+function show(html){if($('panel').hidden)origin=document.activeElement;$('panel').hidden=false;$('detail').innerHTML=html;$('close').focus()}
+document.onkeydown=e=>{if(e.key==='Escape'&&!$('panel').hidden)dismiss()}
+function pushTerm(){show('<button onclick="power(0)">← Thunderwave</button><h2>Push</h2>Forced movement. Each square must take the target farther from the source.')}
+// PHB1 fixture catalog. IDs survive edits and navigation.
+const abilities=['STR','CON','DEX','INT','WIS','CHA']
+const skills={Acrobatics:2,Arcana:3,Athletics:0,Bluff:5,Diplomacy:5,Dungeoneering:4,Endurance:1,Heal:4,History:3,Insight:4,Intimidate:5,Nature:4,Perception:4,Religion:3,Stealth:2,Streetwise:5,Thievery:2}
+const eligible=['Diplomacy','Dungeoneering','History','Insight','Nature','Religion']
+const catalog={
+ wave:['Thunderwave','At-will','Fortitude','Close blast 3','Thunder · Each creature. Hit deals 1d6 + INT thunder and pushes up to WIS modifier squares.'],
+ burst:['Scorching Burst','At-will','Reflex','Area burst 1 within 10','Fire · Each creature. Hit deals 1d6 + INT fire.'],
+ ray:['Ray of Frost','At-will','Fortitude','Ranged 10','Cold · One creature. Hit deals 1d6 + INT cold and slows until the end of your next turn.'],
+ cloud:['Cloud of Daggers','At-will','Reflex','Area 1 square within 10','Force · Hit deals 1d6 + INT force. Resolve the persistent square manually.'],
+ ice:['Icy Terrain','Encounter','Reflex','Area burst 1 within 10','Cold · Each creature. Hit deals 1d6 + INT cold and knocks prone. Track difficult terrain manually.'],
+ sleep:['Sleep','Daily','Will','Area burst 2 within 20','Sleep · Each creature. Slowed on hit or miss, save ends. On hit check the first failed save for unconsciousness. Adjudicate progression manually.'],
+ acid:['Acid Arrow','Daily','Reflex','Ranged 20','Acid · One creature. Hit deals 2d8 + INT acid and ongoing 5 acid. Miss deals half and ongoing 2. Save ends ongoing damage. Resolve secondary attacks manually on hit.']}
+catalog.jump=['Jump','Encounter','','Ranged 10','Utility 2 · Move action. Target makes an Athletics check to jump with a +10 power bonus.'];
+const conditions='Blinded Dazed Deafened Dominated Dying Helpless Immobilized Marked Petrified Prone Restrained Slowed Stunned Surprised Unconscious Weakened'.split(' ')
+const key='fourth.preview.3', copy=structuredClone
+const initial={name:'Mira',scores:[10,14,12,16,13,11],trained:['History','Insight','Religion','Nature'],known:['wave','burst','ray','ice','sleep','acid','jump'],feats:['Improved Initiative','Toughness','Linguist'],staff:true}
+const seed={rev:0,build:initial,draft:null,hp:33,temp:0,surges:8,ap:1,prepared:'sleep',spent:[],effects:[],log:[],fight:null,notes:'Session 04 · Return to the old observatory.'}
+let live=true,state=copy(seed)
+try{state=JSON.parse(localStorage.getItem(key))||state}catch{live=false}
+const sign=n=>n>=0?'+'+n:String(n)
+function requireThat(ok,msg){if(!ok)throw Error(msg)}
+// Replaceable local service. All mutations run against a candidate snapshot.
+const service={
+ stats(b){
+ const scores=b.scores.map((n,i)=>n+(i===3?2:0)),m=scores.map(n=>Math.floor((n-10)/2))
+ const tough=b.feats.includes('Toughness')?5:0,init=b.feats.includes('Improved Initiative')?4:0
+ const max=14+scores[1]+tough
+ return {scores,m,max,blood:Math.floor(max/2),value:Math.floor(max/4),surges:6+m[1],attack:sign(m[3]+1),
+ defenses:{AC:[11+Math.max(m[2],m[3])+(b.staff?1:0),'Cloth · 10 + half level 1 + better of DEX or INT + wielded staff bonus'],
+ Fort:[12+Math.max(m[0],m[1]),'10 + half level 1 + Human 1 + better of STR or CON'],
+ Ref:[12+Math.max(m[2],m[3]),'10 + half level 1 + Human 1 + better of DEX or INT'],
+ Will:[14+Math.max(m[4],m[5]),'10 + half level 1 + Human 1 + Wizard 2 + better of WIS or CHA'],
+ Initiative:[sign(m[2]+init+1),'DEX + half level 1 + feat '+init],Speed:[6,'Human base speed']},
+ skill(k){let trained=k==='Arcana'||b.trained.includes(k);let mods=(b.skillMods||[]).filter(x=>x.skill===k);return {trained,mods,total:m[skills[k]]+(trained?5:0)+1+mods.reduce((a,x)=>a+x.amount,0)}}}
+ },
+ validate(b,s){
+ let v=this.stats(b)
+ return [!b.name.trim()&&'Enter a name.',[...b.scores].sort().join()!=='10,11,12,13,14,16'&&'Use each array score once.',
+ b.trained.length!==4&&'Select four class skills.',b.feats.length!==3&&'Select two feats.',
+ b.known.length!==7&&'Choose three at-wills.',(v.max<s.hp||v.surges<s.surges)&&'Resource migration required. Current HP or surges exceed proposed maximum.'].filter(Boolean)
+ },
+ availability(s,id){
+ if(!s.build.known.includes(id))return 'Not learned'
+ if(catalog[id][1]==='Daily'&&id!==s.prepared)return 'Known · unprepared'
+ if(s.spent.includes(id))return 'Expended'
+ return catalog[id][1]==='Daily'?'Prepared · ready':'Ready'
+ },
+ health(t,type,n,v){
+ requireThat(Number.isInteger(n)&&n>=0,'Enter a nonnegative amount.')
+ if(type==='Temp')t.temp=Math.max(t.temp,n)
+ if(type==='Damage'){let used=Math.min(n,t.temp);t.temp-=used;t.hp-=n-used}
+ if(type==='Surge'){requireThat(t.surges>0,'No surges left.');t.surges--;n=v.value}
+ if(['Heal','Surge'].includes(type)&&n)t.hp=Math.min(v.max,Math.max(0,t.hp)+n)
+ },
+ rest(s,long,prepared){
+ requireThat(!s.fight,'End the encounter before resting.')
+ s.temp=0;s.spent=s.spent.filter(id=>!long&&catalog[id][1]==='Daily')
+ if(long){let v=this.stats(s.build);s.hp=v.max;s.surges=v.surges;s.ap=1;s.prepared=prepared}
+ },
+ send(change){
+ try{
+ if(live){let stored=JSON.parse(localStorage.getItem(key))
+ if((stored?.rev||0)!==state.rev){state=stored||copy(seed);render();throw Error('Newer state loaded. Review before retrying.')}}
+ let s=copy(state),msg=change(s)
+ if(msg)s.log.unshift({id:++s.rev,text:msg})
+ else s.rev++
+ if(live)localStorage.setItem(key,JSON.stringify(s))
+ state=s;render();$('status').textContent+=(msg?' · Confirmed':' · Updated')
+ }catch(e){alert(e.message)}
+ }}
+const send=fn=>service.send(fn)
+const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
+const options=(a,value)=>a.map(k=>'<option '+(value===k?'selected':'')+'>'+esc(k)+'</option>').join('')
+const row=(a,b)=>'<div class="row"><span>'+a+'</span><span>'+b+'</span></div>'
+const btn=(label,action,off=false)=>'<button '+(off?'disabled':'')+' onclick="'+esc(action)+'">'+esc(label)+'</button>'
+const call=(label,fn,...args)=>btn(label,fn+'(...'+JSON.stringify(args)+')')
+let page='Sheet',tab='Powers',step='Setup',view='Actions'
+const draft=()=>state.draft||state.build
+function mode(m){page=m;render()}
+function render(){
+ dismiss()
+ let b=page==='Builder'?draft():state.build,v=service.stats(b)
+ $('status').textContent=live?'Local browser · revision '+state.rev:'Memory only · storage unavailable'
+ $('modes').innerHTML=tabs('Sheet|Builder|Battle',page,'mode')
+ $('hero').textContent=(page==='Builder'?'Draft · ':'')+b.name+' · Human Wizard 2'
+ $('bar').innerHTML='<div class="flex">'+(page==='Builder'?'<strong>Max HP '+v.max+' · Surges '+v.surges+'</strong>':resources(v))+Object.entries(v.defenses).map(([k,[n]])=>call(k+' '+n,'inspectStat',k)).join('')+'</div>'
+ $('rail').innerHTML='<small>ABILITIES</small>'+abilities.map((k,i)=>row(k,v.scores[i]+'　'+sign(v.m[i]))).join('')+'<p>Heroic<br>Half level +1<br>Arcane controller<br>Medium · Normal vision</p><small>RECOVERY</small><p>Bloodied ≤ '+v.blood+'<br>Surge value '+v.value+'</p>'+(page==='Builder'?'Standard array · +2 INT':effects('pc',false))
+ if(page==='Sheet')sheet()
+ else if(page==='Builder')builder()
+ else encounter()
+}
+function resources(v){return '<div class="metric"><small>HEALTH</small><br><strong>'+state.hp+' / '+v.max+' HP</strong>　'+state.temp+' temp '+(state.hp<=0?' · Check life state':state.hp<=v.blood?' · Bloodied':'')+'</div><div class="metric">Surges '+state.surges+'/'+v.surges+'<br>Action points '+state.ap+'</div>'}
+function inspectStat(k){let [n,why]=service.stats(page==='Builder'?draft():state.build).defenses[k];show('<h2>'+k+' '+n+'</h2>'+why+'<p>Baseline · resolve contextual modifiers manually.</p>')}
+function power(id){
+ let [name,freq,def,area,hit]=catalog[id],v=service.stats(page==='Builder'?draft():state.build)
+ show('<small>'+freq+' · Wizard attack 1</small><h2>'+name+'</h2>'+(id==='jump'?'Move · Utility 2':'Standard · Arcane · Implement')+'<p>'+area+'</p>'+(def?call(v.attack+' vs '+def,'explain',id):'No attack roll')+'<p>'+hit+'</p>'+(id==='wave'?btn('Push ↗','pushTerm()'):'')+'<p>PHB1 · sample summary</p>'+(page==='Builder'?'Selection preview':service.availability(state,id)))
+}
+function explain(id){show(call('← '+catalog[id][0],'power',id)+'<h2>Attack</h2>INT '+service.stats(page==='Builder'?draft():state.build).attack+' · half level +1<p>Target and item modifiers pending.</p>')}
+function powerList(){return '<input id="query" aria-label="Find a power" placeholder="Find a power" oninput="filterList()"><select aria-label="Frequency" id="freq" onchange="filterList()">'+options(['All frequencies','At-will','Encounter','Daily'])+'</select><div id="list"></div>'}
+function filterList(){
+ let b=page==='Builder'?draft():state.build;
+ $('list').innerHTML=['At-will','Encounter','Daily'].map(freq=>{
+ let entries=Object.entries(catalog).filter(([id,p])=>p[1]===freq&&p[0].toLowerCase().includes($('query').value.toLowerCase())&&(!$('freq').selectedIndex||$('freq').value===freq)&&(page==='Builder'||b.known.includes(id)));
+ if(!entries.length)return '';
+ return '<h3>'+freq+' · '+entries.length+'</h3>'+entries.map(([id,[name,f,def,area,hit]])=>{
+ let status=service.availability(state,id),ready=['Ready','Prepared · ready'].includes(status);
+ let action=page==='Builder'?(freq==='At-will'?check('known',id,name,b.known.includes(id)):'Wizard grant · fixture'):status+' '+(status==='Expended'?btn('Undo use','undoPower('+JSON.stringify(id)+')',!!state.fight):btn('Use','usePower('+JSON.stringify(id)+')',!ready||!!state.fight));
+ return '<details class="'+freq.toLowerCase()+'"><summary>'+call(name,'power',id)+' '+(def?call(service.stats(b).attack+' vs '+def,'explain',id):'Utility')+' <span class="power-action">'+action+'</span></summary><p>'+area+' · '+hit+'</p></details>';
+ }).join('');
+ }).join('')||'No matching powers';
+}
+function usePower(id){send(s=>{requireThat(!s.fight&&['Ready','Prepared · ready'].includes(service.availability(s,id)),'Power unavailable.');if(catalog[id][1]!=='At-will')s.spent.push(id);return 'Used '+catalog[id][0]+' · manual resolution';})}
+function undoPower(id){send(s=>{requireThat(!s.fight&&s.spent.includes(id),'No use to undo.');s.spent=s.spent.filter(x=>x!==id);return 'Restored use of '+catalog[id][0];})}
+function check(field,id,label,on){return '<label><input type="checkbox" '+(on?'checked':'')+' onchange="editDraft(\''+field+'\',\''+id+'\')"> '+esc(label)+'</label>'}
+function editDraft(k,x){
+ send(s=>{requireThat(!s.fight,'Builder locked during battle.')
+ let b=s.draft??=copy(s.build)
+ if(Array.isArray(b[k]))b[k]=b[k].includes(x)?b[k].filter(y=>y!==x):[...b[k],x]
+ else if(abilities.includes(k))b.scores[abilities.indexOf(k)]=Number(x)
+ else b[k]=x})
+}
+function commitBuild(){
+ send(s=>{requireThat(!s.fight&&s.draft&&!service.validate(s.draft,s).length,'Resolve draft issues first.')
+ let changed=Object.keys(s.build).filter(k=>JSON.stringify(s.build[k])!==JSON.stringify(s.draft[k]))
+ s.build=s.draft;s.draft=null;return 'Build saved · '+changed.join(', ')})
+ if(!state.draft)mode('Sheet')
+}
+function builderStep(k){step=k;render()}
+function builder(){
+ let b=draft(),v=service.stats(b),issues=service.validate(b,state)
+ let pages={
+ Setup:'<label>Name <input value="'+esc(b.name)+'" onchange="editDraft(\'name\',this.value)"></label><p>Level 2 · Human Wizard · PHB1 sample only. Additional classes and advancement unavailable.</p>',
+ Class:'<h3>Wizard · Arcane controller</h3>Intelligence, Wisdom, Dexterity<p>Spellbook · Cantrips · Ritual Casting · Staff of Defense</p>Cloth · Staff, orb and wand implements. Conditional bonuses require manual adjudication.',
+ Race:'Human · Common plus one language (manual)<p>+2 Intelligence · extra at-will, feat and trained skill · +1 Fortitude, Reflex and Will</p>',
+ Abilities:'Standard array · use each score once'+abilities.map((k,i)=>row('<label>'+k+' <select onchange="editDraft(\''+k+'\',this.value)">'+options([16,14,13,12,11,10],b.scores[i])+'</select></label>',(i===3?'+2 Human → ':'→ ')+v.scores[i]+' ('+sign(v.m[i])+')')).join(''),
+ Training:'Arcana granted · '+b.trained.length+' / 4 chosen'+skillRows(b,true),
+ Feats:b.feats.length+' / 3 · Levels 1–2 + Human bonus'+['Improved Initiative','Toughness','Linguist'].map((k,i)=>row(check('feats',k,k,b.feats.includes(k)),['+4 initiative','+5 maximum HP','Languages chosen manually'][i])).join(''),
+ Powers:'At-will choices '+b.known.filter(k=>catalog[k][1]==='At-will').length+' / 3 · Two daily spells known, one prepared.<p>'+powerList()+'</p>',
+ Gear:'<label><input type="checkbox" '+(b.staff?'checked':'')+' onchange="editDraft(\'staff\',this.checked)"> Wield staff</label><p>Cloth worn · Spellbook carried · Staff bonuses manual</p>',
+ Review:'<h3>'+esc(b.name)+'</h3>'+b.feats.join(' · ')+'<p>Arcana · '+b.trained.join(' · ')+'</p>'+b.known.map(k=>call(catalog[k][0],'power',k)).join('')+'<p>Staff '+(b.staff?'wielded':'carried')+' · Current HP and spent uses retained.</p>'}
+ $('work').innerHTML=state.fight?'Build locked while an encounter is active. '+btn('Resume battle',"mode('Battle')"):
+ tabs(Object.keys(pages).join('|'),step,'builderStep')+'<h2>'+step+'</h2>'+pages[step]+'<hr><p role="status">'+(state.draft?'Draft autosaved · ':'Editing existing character · ')+esc(issues.join(' ')||'Sample checks passed')+'</p>'+btn('Revert draft','send(s=>{s.draft=null})',!state.draft)+(step==='Review'?btn('Commit build','commitBuild()',!!issues.length||!state.draft):call('Review →','builderStep','Review'))
+ if(step==='Powers'&&!state.fight)filterList()
+}
+function skillRows(b,edit){
+ let v=service.stats(b)
+ return Object.keys(skills).map(k=>{
+ let r=v.skill(k)
+ return row(edit&&eligible.includes(k)?check('trained',k,k,r.trained):esc(k)+(r.trained?' · trained':edit?' · unavailable':''),abilities[skills[k]]+' '+(edit?sign(r.total):call(sign(r.total)+' check','skillCheck',k)))
+ }).join('')
+}
+function skillCheck(k){
+ let v=service.stats(state.build),r=v.skill(k)
+ show('<h2>'+k+'</h2>'+abilities[skills[k]]+' '+sign(v.m[skills[k]])+' · Training '+(r.trained?5:0)+' · Half level +1'+r.mods.map((x,i)=>row(esc(x.source)+' · '+esc(x.type),sign(x.amount)+call('Remove','removeSkillMod',k,i))).join('')+'<p>Total '+sign(r.total)+'</p>'+(!state.fight?'<label>Source <input id="modSource"></label><select id="modType">'+options(['Feat','Item','Racial','Temporary','Other'])+'</select><label>Modifier <input id="modAmount" type="number"></label>'+call('Add modifier','addSkillMod',k)+'<p class="hint">Enter effective modifiers after applying stacking rules.</p>':'')+(state.fight?'<p>Record combat checks in Battle.</p>'+btn('Battle',"mode('Battle')"):'<p><label>Physical d20 <input id="die" type="number" min="1" max="20"></label></p>'+call('Record check','recordCheck',k)))
+}
+function addSkillMod(k){let source=$('modSource').value.trim(),type=$('modType').value,amount=Number($('modAmount').value);send(s=>{requireThat(!s.fight&&source&&Number.isInteger(amount)&&amount!==0,'Enter source and nonzero integer modifier.');(s.build.skillMods??=[]).push({skill:k,source,type,amount});return 'Skill modifier · '+k+' · '+source;})}
+function removeSkillMod(k,i){send(s=>{requireThat(!s.fight,'Finish battle first.');let x=s.build.skillMods.filter(x=>x.skill===k)[i];s.build.skillMods=s.build.skillMods.filter(y=>y!==x);return 'Removed skill modifier · '+k;})}
+function recordCheck(k){let n=+$('die').value;send(s=>{requireThat(Number.isInteger(n)&&n>=1&&n<=20,'Enter 1–20');let mod=service.stats(s.build).skill(k).total;return k+' · physical die '+n+' '+sign(mod)+' = '+(n+mod)})}
+function sheetTab(k){tab=k;render()}
+function historyList(){return state.log.map(x=>row('#'+x.id,esc(x.text))).join('')||'No recorded events.'}
+function sheet(){
+ let b=state.build,v=service.stats(b)
+ let sections={
+ Powers:()=>powerList()+'<hr><h3>Recovery</h3>'+btn('Short rest','restPreview(false)',!!state.fight)+btn('Extended rest','restPreview(true)',!!state.fight),
+ Skills:()=>'<p>Passive Insight '+(10+v.skill('Insight').total)+' · Perception '+(10+v.skill('Perception').total)+'</p>'+skillRows(b,false),
+ 'Damage & Recovery':()=>state.fight?'Rest unavailable during battle. '+btn('Manage in Battle',"mode('Battle')"):healthForm()+ '<hr>'+btn('Short rest','restPreview(false)')+btn('Extended rest','restPreview(true)'),
+ Inventory:()=>row('Staff ×1 · '+(b.staff?'wielded':'carried'),state.fight?'Locked during battle':btn(b.staff?'Stow':'Wield','equip()'))+'<p>Cloth armor · worn<br>Spellbook · carried</p>',
+ Features:()=>'<p>Human · Bonus training, feat and at-will</p>Wizard · Spellbook, Cantrips, Ritual Casting, Staff of Defense<p>'+b.feats.join(' · ')+'</p>'+btn('Edit build',"mode('Builder')"),
+ Journal:()=>'<textarea rows="4" id="notes">'+esc(state.notes)+'</textarea>'+btn('Save notes',"send(s=>{s.notes=$('notes').value})"),
+ History:historyList}
+ $('work').innerHTML=(state.fight?'<p>Encounter active · '+btn('Resume battle',"mode('Battle')")+'</p>':'')+tabs(Object.keys(sections).join('|'),tab,'sheetTab')+'<h2>'+tab+'</h2>'+sections[tab]()
+ if(tab==='Powers')filterList()
+}
+function equip(){send(s=>{requireThat(!s.fight&&!s.draft,'Finish the builder draft and any battle first.');s.build.staff=!s.build.staff;return s.build.staff?'Staff wielded':'Staff stowed'})}
+function healthForm(){return ['Damage','Heal','Temp'].map((k,i)=>'<div class="row"><label>'+['Take damage','Receive healing','Gain temporary HP'][i]+' <input id="amount'+k+'" type="number" min="0"></label>'+call('Preview','healthPreview',k)+'</div>').join('')+row('Spend healing surge · '+service.stats(state.build).value+' HP',btn('Spend surge',"healthPreview('Surge')",!state.surges))+'<p class="hint">Manual final amounts. Temporary HP retains the larger buffer.</p>'}
+function healthPreview(kind){
+ let n=kind==='Surge'?0:Number($('amount'+kind).value),v=service.stats(state.build),t=copy(state);
+ if(kind!=='Surge'&&(!Number.isInteger(n)||n<=0))return alert('Enter a positive whole amount.');
+ try{service.health(t,kind,n,v)}catch(e){return alert(e.message)}
+ show('<h2>'+kind+'</h2>'+delta(state,t)+call('Confirm adjustment','adjustHP',kind,n))
+}
+function delta(a,b){return 'HP '+a.hp+' → '+b.hp+' · Temp '+a.temp+' → '+b.temp+' · Surges '+a.surges+' → '+b.surges}
+function adjustHP(kind,n){send(s=>{service.health(s,kind,n,service.stats(s.build));return 'Player adjustment · '+kind+' · '+delta(state,s)})}
+function restPreview(long){
+ show('<h2>'+(long?'Extended':'Short')+' rest</h2>Confirm rest requirements at the table. Clear temp HP and recover encounter powers. '+(long?'Restore HP, surges, dailies and set AP to 1.<p><label>Prepare <select id="prep"><option value="sleep">Sleep</option><option value="acid">Acid Arrow</option></select></label></p>':'Keep daily uses, HP, surges and AP. Spend surges separately.')+'<p>Review remaining effects manually.</p>'+call('Complete rest','rest',long))
+ if(long)$('prep').value=state.prepared
+}
+function rest(long){send(s=>{service.rest(s,long,long?$('prep').value:s.prepared);return (long?'Extended':'Short')+' rest · '+delta(state,s)})}
+function actors(s){return {pc:s.build.name,...Object.fromEntries((s.fight?.others||[]).map(o=>[o.id,o.name]))}}
+function actorOptions(){return Object.entries(actors(state)).map(([id,name])=>'<option value="'+id+'">'+esc(name)+'</option>').join('')}
+function effects(id,manage){
+ return state.effects.filter(e=>!id||id===e.target).map(e=>'<details><summary>'+esc(e.kind)+' · '+esc(e.to)+'</summary>'+esc(e.source)+' → '+esc(e.to)+'<p>'+esc(e.duration)+' · '+esc(e.payload)+'</p>Group #'+e.id+' · '+e.failed+' failed saves '+(manage?(e.duration==='Save ends'?call('Save success','resolveEffect',e.id,'Saved')+call('Save failed','resolveEffect',e.id,'Failed'):'')+call('Remove','resolveEffect',e.id,'Removed'):'')+'</details>').join('')
+}
+function effectForm(){return effects(null,true)+'<h3>Manual effect</h3><select id="target" aria-label="Recipient">'+actorOptions()+'</select><select id="kind" aria-label="Condition">'+options([...conditions,'Other'])+'</select><select id="duration" aria-label="Expiry">'+options(['Save ends','End encounter','End of source turn','Persistent'])+'</select><p><input id="source" placeholder="Source and reason" aria-label="Source and reason"><input id="payload" placeholder="Linked effects or duration" aria-label="Linked effects or duration"></p>'+btn('Apply group','addEffect()')+'<p>One save resolves all payloads in a group. Check restrictions, timing and aftereffects manually.</p>'}
+function addEffect(){send(s=>{
+ let e={id:s.rev+1,failed:0}
+ for(let k of ['source','payload','target','kind','duration'])e[k]=$(k).value.trim()
+ requireThat(e.source,'Specify the source and reason.');e.to=actors(s)[e.target];s.effects.push(e)
+ return e.source+' → '+e.to+' · '+e.kind+' '+e.payload+' · '+e.duration
+})}
+function resolveEffect(id,result){send(s=>{
+ let e=s.effects.find(x=>x.id===id);requireThat(e,'Already resolved.')
+ if(result==='Failed')e.failed++
+ else s.effects=s.effects.filter(x=>x.id!==id)
+ return 'Table ruling · '+result+' · group #'+id+' '+e.kind+' on '+e.to
+})}
+function setup(){
+ $('work').innerHTML='<h2>Start an encounter</h2><p>Enter initiative totals. Leave opponents blank for player-only tracking. Ties follow entry order.</p>'+row(esc(state.build.name),'<input aria-label="Player initiative" type="number" id="init" value="10">')+[1,2,3].map(i=>row('<input id="npc'+i+'" aria-label="Participant '+i+'" placeholder="Participant '+i+'">','<input type="number" id="order'+i+'" aria-label="Initiative '+i+'" placeholder="Init"><input type="number" id="hp'+i+'" aria-label="HP '+i+'" placeholder="HP ?">')).join('')+'<p>'+btn('Start battle','startBattle()')+'</p><hr><h3>Interrupt exercise · independent sample</h3><div id="exercise"></div>'+effects(null,true)
+ battle()
+}
+function startBattle(){send(s=>{
+ requireThat(!s.fight&&$('init').value,'Enter initiative.')
+ let others=[]
+ for(let i=1;i<=3;i++){
+ let name=$('npc'+i).value.trim(),hp=$('hp'+i).value
+ if(name){requireThat($('order'+i).value,'Enter initiative for '+name);others.push({name,id:'npc'+(s.rev+1)+'-'+i,hp:hp===''?null:Number(hp),temp:0,init:+$('order'+i).value})}}
+ let order=[{id:'pc',init:+$('init').value},...others].sort((a,b)=>b.init-a.init).map(o=>o.id)
+ s.fight={order,others,round:1,index:0,used:[],pending:null,init:+$('init').value}
+ view='Actions';return 'Encounter started · '+order.map(id=>actors(s)[id]).join(' → ')
+})}
+function active(f){return f.order[f.index]}
+function advance(){send(s=>{
+ let f=s.fight;requireThat(!f.pending,'Resolve pending action.')
+ if(++f.index===f.order.length){f.round++;f.index=0}
+ f.used=[];return 'Round '+f.round+' · '+actors(s)[active(f)]+' starts'
+})}
+function endBattle(){send(s=>{
+ requireThat(!s.fight.pending,'Resolve pending action.')
+ s.effects=s.effects.filter(e=>e.duration!=='End encounter'&&e.target==='pc')
+ let summary=s.fight.others.map(o=>o.name+' '+(o.hp??'?')+' HP').join(', ')
+ s.fight=null;return 'Encounter closed · '+summary+' · No rest'
+});if(!state.fight)mode('Sheet')}
+function battleTab(k){view=k;render()}
+function encounter(){
+ let f=state.fight
+ if(!f)return setup()
+ let names=actors(state),who=active(f)
+ $('rail').innerHTML='<small>ROUND '+f.round+' · INITIATIVE</small>'+f.order.map(id=>{
+ let o=f.others.find(x=>x.id===id)||state
+ return row((id===who?'▶ ':'')+esc(names[id]),(id==='pc'?f.init:o.init)+' · '+(o.hp??'?')+' HP')+effects(id,false)
+ }).join('')+'<p>Review start and end effects, saves and interrupts at the table.</p>'+btn('End turn','advance()',!!f.pending)
+ $('work').innerHTML='<small>ACTIVE TURN</small><h2>'+esc(names[who])+'</h2>'+tabs('Actions|Health|Effects|History|Close',view,'battleTab')+'<hr>'
+ if(f.pending){
+ $('work').innerHTML+=pendingCard(f.pending)+(view==='History'?historyList():'')
+ return}
+ $('work').innerHTML+=({Actions:actionForm,Health:()=>'<h3>'+esc(state.build.name)+'</h3>'+healthForm(),Effects:effectForm,History:historyList,Close:()=>'<h3>End encounter?</h3>Keep player HP and spent uses. Remove encounter-duration effects and archive NPCs. Review other player effects manually.'+effects(null,false)+btn('End without rest','endBattle()')})[view]()
+}
+function actionForm(){
+ let f=state.fight,pc=active(f)==='pc'
+ return '<div class="flex">'+['Standard','Move','Minor'].map(k=>'<strong>'+k+' · '+(f.used.includes(k)?'spent':'ready')+'</strong>').join('')+'</div><p>Manual resolution · confirm permission, range, triggers and final amounts at the table. Acting character pays the selected cost.</p>'+
+ (pc?state.build.known.map(id=>row(call(catalog[id][0],'power',id),service.availability(state,id))).join(''):'')+
+ '<p><label>Action <select id="action" onchange="actionChange()"><option value="">Manual action</option>'+(pc?state.build.known.map(id=>'<option value="'+id+'" '+(!service.availability(state,id).toLowerCase().includes('ready')?'disabled':'')+'>'+catalog[id][0]+'</option>').join(''):'')+'</select></label><label>Cost <select id="cost">'+options(['Standard','Move','Minor','Free'])+'</select></label></p><input id="context" placeholder="Action, position or ruling" aria-label="Context"><label>Roll <select id="rollMode"><option>Manual totals</option><option>No roll</option></select></label><h3>Targets</h3>'+Object.entries(actors(state)).map(([id,name])=>'<details><summary>'+esc(name)+'</summary><label><input id="pick'+id+'" type="checkbox"> Include</label><input id="roll'+id+'" placeholder="Roll vs defense" aria-label="Comparison"><select aria-label="Result" id="result'+id+'">'+options(['Pending','Hit','Miss','Critical','Direct','Heal','Other'])+'</select><label>Final amount <input id="value'+id+'" type="number" min="0" value="0"></label></details>').join('')+'<p>Positive amounts are damage unless Heal is selected. Unknown HP stays untracked. Record associated effects separately.</p>'+btn('Review action','propose()')
+}
+function actionChange(){$('cost').disabled=!!$('action').value;if($('action').value)$('cost').value=$('action').value==='jump'?'Move':'Standard'}
+function propose(){send(s=>{
+ let f=s.fight,id=$('action').value,cost=id?(id==='jump'?'Move':'Standard'):$('cost').value,context=$('context').value.trim(),method=$('rollMode').value
+ requireThat(!f.pending&&!f.used.includes(cost),'Cost unavailable or action pending.')
+ if(id)requireThat(active(f)==='pc'&&['Ready','Prepared · ready'].includes(service.availability(s,id)),'Power unavailable.')
+ requireThat(context,'Record the action and table ruling.')
+ let targets=[]
+ for(let k in actors(s))if($('pick'+k).checked){
+ let n=$('value'+k).value,result=$('result'+k).value,roll=$('roll'+k).value.trim()
+ requireThat(result!=='Pending'&&n!==''&&Number.isInteger(+n)&&+n>=0,'Confirm each outcome and amount.')
+ requireThat(method==='No roll'||roll,'Enter the comparison or select No roll.')
+ targets.push({k,result,n:+n,roll:method==='No roll'?'No roll':roll})}
+ requireThat(!id||targets.length,'Choose targets.')
+ f.pending={id,cost,context,targets,actor:active(f),token:s.rev+1}
+})}
+function describe(p){
+ let names=actors(state)
+ return names[p.actor]+' · '+(catalog[p.id]?.[0]||'Manual')+' · '+p.cost+' · '+p.context+' · '+p.targets.map(t=>names[t.k]+' '+t.roll+' → '+t.result+' '+t.n).join(' / ')
+}
+function pendingCard(p){
+ let changes=p.targets.map(t=>{
+ let before=t.k==='pc'?state:state.fight.others.find(o=>o.id===t.k)
+ if(before.hp===null)return row(esc(actors(state)[t.k]),'HP unknown · manual')
+ let after=copy(before)
+ service.health(after,t.result==='Heal'?'Heal':'Damage',t.n,t.k==='pc'?service.stats(state.build):{max:Infinity})
+ return row(esc(actors(state)[t.k]),'HP '+before.hp+' → '+after.hp+' · Temp '+before.temp+' → '+after.temp)
+ }).join('')
+ return '<h3>Pending · no costs paid</h3>'+esc(describe(p))+changes+'<p>Confirm final table outcomes and any interrupts before settling. Other actions are paused.</p>'+call('Commit once','settle',p.token)+btn('Cancel','send(s=>{s.fight.pending=null})')}
+function settle(token){send(s=>{
+ let f=s.fight,p=f.pending;requireThat(p?.token===token,'Already resolved.')
+ let log=describe(p)
+ for(let t of p.targets){
+ let o=t.k==='pc'?s:f.others.find(x=>x.id===t.k)
+ if(o.hp===null)continue
+ let before=o.hp,temp=o.temp
+ service.health(o,t.result==='Heal'?'Heal':'Damage',t.n,t.k==='pc'?service.stats(s.build):{max:Infinity})
+ log+=' · '+actors(s)[t.k]+' HP '+before+' → '+o.hp+' temp '+temp+' → '+o.temp}
+ if(p.cost!=='Free')f.used.push(p.cost)
+ if(p.id&&catalog[p.id][1]!=='At-will')s.spent.push(p.id)
+ f.pending=null;return 'Manual #'+token+' · '+log
+})}
+function battle(choice){dismiss();$('exercise').innerHTML='<h2>Raider attacks Tor · 22 vs AC '+(choice==='Use'?24:20)+'</h2>'+(choice?choice==='Use'?'Miss · Bran spends an interrupt. Tor returns to AC 20.':'Hit · Damage pending. Interrupt retained.':'Provisional hit · Waiting for Bran.')+'<p>'+(choice?btn('Replay','battle()'):btn('Review interrupt →','interrupt()'))+'</p>'}
+function interrupt(){show('<small>VF07</small><h2>Protect Tor</h2>Shield equipped ✓<p>Grant +4 AC against this attack. The attack would miss.</p>'+tabs('Use|Pass','','battle'))}
+mode('Sheet')
+</script></html>
